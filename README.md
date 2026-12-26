@@ -4,7 +4,7 @@
 
 A small, fast editor for the wall polygons, search maps and height maps of Infinity Engine areas. It is made for the Enhanced Editions of the Baldur's Gate series (BG:EE with Siege of Dragonspear, and BG2:EE), not for the classic versions. It has not been tested with Icewind Dale or Planescape: Torment.
 
-![Wall polygons in Weditor](images/walls.png)
+![Wall polygons in Weditor](images/walls.webp)
 
 ## Features
 
@@ -82,6 +82,8 @@ The TIS and PVRZ files are looked up next to the WED and in the mod folder. If t
 
 These work for wall polygons. Drawing, selecting and moving work the same way for the yellow polygons on search and height maps.
 
+![Draw a polygon](images/Weditor01.webp)
+
 | Key | Action |
 |---|---|
 | <kbd>N</kbd> | Draw a new wall polygon |
@@ -98,6 +100,10 @@ These work for wall polygons. Drawing, selecting and moving work the same way fo
 | <kbd>M</kbd> / <kbd>Shift</kbd>+<kbd>M</kbd> | Mirror horizontally / vertically |
 | <kbd>B</kbd> | Shade wall on or off (wall polygons only) |
 | <kbd>W</kbd> | Fill the polygon with white (wall polygons only, display only, nothing is saved) |
+
+![Finished wallgroups](images/Weditor03.webp)
+
+![Ingame](images/Weditor04.webp)
 
 ### Painting maps
 
@@ -164,7 +170,7 @@ Single points can be placed exactly by typing their X and Y coordinates on the r
 
 ## Search map
 
-![Search map with a yellow polygon](images/searchmap.png)
+![Search map with a yellow polygon](images/searchmap.webp)
 
 Press <kbd>S</kbd>, pick a colour on the right and paint. One cell covers 16 × 12 pixels of the area. If there is no `...SR.bmp` yet, Weditor can create one.
 
