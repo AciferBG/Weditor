@@ -206,6 +206,8 @@ The names are based on DLTCEP. The footstep sounds follow the search map table o
 | 14 | Worldmap Exit | yes, leads to the world map | |
 | 15 | Grass | yes | WAL_04 |
 
+![Searchmap overlay](images/Weditor02.webp)
+
 ## Height map
 
 Press <kbd>X</kbd>. The tools are the same as for the search map.
