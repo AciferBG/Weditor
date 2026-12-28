@@ -6,6 +6,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap
 
 import height
+import light
 from lang import tr
 from model import Model
 from search import CH, CW, PALETTE, SearchMap
@@ -26,6 +27,7 @@ K, B, M = Qt.Key, Qt.MouseButton, Qt.KeyboardModifier
 
 class Paint:
     """Eine Zellenkarte: gemalte Zellen, darüber Polygone, die erst beim Speichern zu Zellen werden."""
+    light, max = False, MAX
 
     def __init__(self, cv, kind=SearchMap):
         self.cv, self.map, self.kind = cv, None, kind
@@ -234,7 +236,7 @@ class Paint:
         if not m or not (self.on or self.show):
             return
         z, W, H = cv.zoom, *cv.m.size
-        rows, cols = m.a.shape
+        rows, cols = m.a.shape[:2]
         g.save()
         g.setClipRect(QRectF(cv.off.x(), cv.off.y(), W * z, H * z))
         g.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
@@ -319,3 +321,132 @@ class Paint:
         g.drawPath(path)
         g.setPen(QPen(QColor('#ffb347'), 2))
         g.drawPath(path)
+
+
+class LightPaint(Paint):
+    """Lightmap: volle Farben, weicher Pinsel, Aufhellen und Abdunkeln. Polygone werden gleich zu Zellen."""
+    light, max = True, 80
+
+    def __init__(self, cv):
+        super().__init__(cv, light.LightMap)
+        self.color, self.size, self.soft = (255, 255, 255), 8, .5
+        self.mode, self.powers = light.COLOR, {light.COLOR: 1., light.LIGHTEN: .25, light.DARKEN: .25}
+
+    @property
+    def power(self):
+        return self.powers[self.mode]
+
+    @property
+    def cells(self):
+        return self.map.a
+
+    def at(self, x, y):
+        """Licht an einem Kartenpunkt; ohne Lightmap volles Weiß."""
+        c = self.map.cell(x, y) if self.map else None
+        return tuple(map(int, self.map.a[c[1], c[0]])) if c else (255, 255, 255)
+
+    def image(self):
+        if self.pix is None:
+            a = np.ascontiguousarray(self.map.a)
+            h, w = a.shape[:2]
+            self.pix = QPixmap.fromImage(QImage(a.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy())
+        return self.pix
+
+    def change(self, mask, base=None):
+        self.map.a = self.map.mix(self.map.a if base is None else base, mask, self.mode, self.color, self.power)
+
+    def add_shape(self, pts):
+        hit = self.map.inside(pts)
+        if not hit.any():
+            self.cv.say.emit(tr('Das Polygon ist kleiner als eine Zelle. Dafür eignet sich der Pinsel.'))
+            return False
+        self.map.begin()
+        self.change(light.blur(hit.astype(np.float32), self.soft * self.size / 2))
+        self.done()
+        return True
+
+    def bake(self):
+        pass
+
+    # ------------------------------------------------ Maus
+    def spot(self, pos):
+        """Mausposition in Zellen, ganze Zahlen sind Zellmitten. Kleine Pinsel rasten auf der Zelle ein."""
+        cv = self.cv
+        x, y = (pos.x() - cv.off.x()) / cv.zoom / CW, (pos.y() - cv.off.y()) / cv.zoom / CH
+        return (math.floor(x), math.floor(y)) if self.size < 3 else (x - .5, y - .5)
+
+    def pick(self, e):
+        """Farbe aufnehmen: aus der Lightmap, mit Alt aus der Area (Durchschnitt der Zelle)."""
+        c = self.here()
+        if not c:
+            return
+        col = self.map.a[c[1], c[0]]
+        if e.modifiers() & M.AltModifier:
+            img = self.cv.img
+            part = img[c[1] * CH:(c[1] + 1) * CH, c[0] * CW:(c[0] + 1) * CW] if img is not None else np.zeros((0, 0, 3))
+            if not part.size:
+                return
+            col = np.rint(part.reshape(-1, 3).mean(0))
+        self.color = tuple(map(int, col))
+        self.mode = light.COLOR
+        self.cv.picked.emit()
+        self.cv.moved.emit()
+
+    def press(self, e):
+        m = self.map
+        if not m or self.busy:
+            return
+        if e.button() == B.RightButton:
+            return self.pick(e)
+        if e.button() != B.LeftButton:
+            return
+        if self.tool == FILL:
+            c = self.here()
+            if c:
+                m.begin()
+                self.change(m.area(*c).astype(np.float32))
+                self.done()
+        else:
+            m.begin()
+            self.busy, now = True, self.spot(e.position())
+            line = e.modifiers() & M.ShiftModifier and self.last
+            self.mask = m.dab(self.last if line else now, now, self.size, self.soft)
+            self.last = now
+            self.change(self.mask, m.before[0])
+            self.touch()
+        self.cv.moved.emit()
+
+    def move(self, e):
+        if self.busy:
+            now = self.spot(e.position())
+            if now != self.last:
+                self.mask = np.maximum(self.mask, self.map.dab(self.last, now, self.size, self.soft))
+                self.last = now
+                self.change(self.mask, self.map.before[0])
+                self.touch()
+
+    def draw_tools(self, g):
+        cv = self.cv
+        if self.vector or self.tool == FILL or not self.on or not self.map or cv.pan or cv.space or cv.mouse is None or cv.in_mini(cv.mouse):
+            return self.draw_draft(g) if self.vector and self.on else None
+        x, y = self.spot(cv.mouse)
+        at = QPointF(cv.off.x() + (x + .5) * CW * cv.zoom, cv.off.y() + (y + .5) * CH * cv.zoom)
+        g.setBrush(Qt.BrushStyle.NoBrush)
+        for r, style in ((self.size / 2, Qt.PenStyle.SolidLine), (self.size / 2 * (1 - self.soft), Qt.PenStyle.DotLine)):
+            if style == Qt.PenStyle.DotLine and (self.soft < .05 or r * CW * cv.zoom < 4):
+                continue
+            for c, w in ((QColor(0, 0, 0, 200), 3.5), (QColor('#ffb347'), 1.6)):
+                g.setPen(QPen(c, w, Qt.PenStyle.SolidLine if w > 2 and style == Qt.PenStyle.SolidLine else style))
+                g.drawEllipse(at, r * CW * cv.zoom, r * CH * cv.zoom)
+
+    def draw_draft(self, g):
+        cv = self.cv
+        v = cv.draft + ([cv.to_map(cv.mouse)] if cv.mouse is not None and not cv.near_first(cv.mouse) else [])
+        if not cv.draft or len(v) < 3:
+            return
+        p = QPainterPath()
+        p.moveTo(cv.to_screen(*v[0]))
+        for q in v[1:]:
+            p.lineTo(cv.to_screen(*q))
+        c = {light.COLOR: QColor(*self.color, 130), light.LIGHTEN: QColor(255, 255, 255, 90), light.DARKEN: QColor(0, 0, 0, 120)}
+        g.fillPath(p, c[self.mode])

@@ -87,7 +87,7 @@ EN = {
     # Polygone auf den Karten, Miniatur, Weiß füllen
     'Gezeichnete Polygone wählen, verschieben, umfärben': 'Select, move and recolour drawn polygons',
     'Umriss klicken, Doppelklick schließt, dann die Farbe wählen': 'Click an outline, double-click closes it, then choose the colour',
-    'Miniatur der Searchmap': 'Search map overview',
+    'Miniatur der Karte': 'Map overview',
     'Kleine Übersicht unten links. Klick darin springt dorthin': 'Small overview at the bottom left. Click in it to jump there',
     'Weiß füllen': 'Fill white', 'Weiß füllen\tW': 'Fill white\tW',
     'Gewähltes Polygon weiß gefüllt zeigen, nur Anzeige': 'Show the selected polygon filled with white, display only',
@@ -97,6 +97,70 @@ EN = {
         'Select a polygon, then its colour on the right. Points, edges and areas can be dragged. Saving merges the polygons into the map.',
     'Umriss Punkt für Punkt klicken. Danach fragt der Weditor nach der Farbe.':
         'Click the outline point by point. Weditor then asks for the colour.',
+    # Area-Liste, Lightmap, Vorschau
+    'Areas': 'Areas',
+    'Einzelne Datei öffnen …': 'Open single file …',
+    'Einzelne Datei …': 'Single file …',
+    'Eine WED über das Fenster von Windows wählen': 'Choose a WED with the Windows file dialog',
+    'Area': 'Area',
+    'Anderer Ordner …': 'Other folder …',
+    'Nur ohne Wallgroups': 'Only without wall groups',
+    'Öffnen': 'Open',
+    'Ordner der Mod': 'Mod folder',
+    'Suchen': 'Search',
+    'Braucht keine': 'Needs none',
+    'Ordner': 'Folder',
+    '{} Areas, davon {} noch ohne Wallgroups': '{} areas, {} of them still without wall groups',
+    'In diesem Ordner liegt keine WED.': 'There is no WED in this folder.',
+    'Anhaken, wenn diese Area keine Wallgroups braucht': 'Check this if the area does not need wall groups',
+    'Alle Areas der Mod mit der Anzahl ihrer Wallgroups': 'All areas of the mod with their number of wall groups',
+    'Figur beleuchten': 'Light the figure',
+    'Die Testfigur bekommt Licht und Farbe aus der Lightmap':
+        'The test figure takes light and colour from the light map',
+    'Vorschau': 'Preview',
+    'Nur Area und Testfigur, beleuchtet wie im Spiel. U oder Esc beendet die Vorschau':
+        'Only the area and the test figure, lit as in the game. U or Esc ends the preview',
+    'Lightmap': 'Light map',
+    'Zwischen Wallgroups und Lightmap wechseln': 'Switch between wall groups and light map',
+    'Lightmap bemalen': 'Paint light map',
+    'Andere Lightmap öffnen …': 'Open another light map …',
+    'Neue Lightmap anlegen …': 'Create new light map …',
+    'Neue Lightmap': 'New light map',
+    'Wie weich der Rand ausläuft. Auch mit Strg + Mausrad':
+        'How softly the edge fades out. Also with Ctrl + mouse wheel',
+    'Wie stark ein Pinselstrich wirkt. Mehrere Striche verstärken sich':
+        'How strongly one stroke works. Several strokes add up',
+    'Farbe wählen': 'Choose colour',
+    'Helligkeit der gewählten Farbe, der Farbton bleibt': 'Brightness of the chosen colour, the hue stays',
+    'Nur für die Anzeige. Bei 0 % ist die Lightmap unsichtbar': 'Display only. At 0 % the light map is invisible',
+    'Weicher Rand: {} %': 'Soft edge: {} %',
+    'Stärke: {} %': 'Strength: {} %',
+    'Helligkeit: {}': 'Brightness: {}',
+    'RGB {}, {}, {}     Zelle {}, {}     ': 'RGB {}, {}, {}     Cell {}, {}     ',
+    'Farbe auftragen': 'Apply colour',
+    'Die gewählte Farbe auftragen': 'Apply the chosen colour',
+    'Aufhellen': 'Lighten',
+    'Heller machen, der Farbton bleibt': 'Make it lighter, the hue stays',
+    'Abdunkeln': 'Darken',
+    'Dunkler machen, der Farbton bleibt': 'Make it darker, the hue stays',
+    'Rechtsklick nimmt die Farbe aus der Lightmap auf, Alt + Rechtsklick aus der Area.':
+        'Right-click picks a colour from the light map, Alt + right-click from the area.',
+    'Ganze Karte füllen': 'Fill the whole map',
+    'Outdoor (255)': 'Outdoor (255)',
+    'Dungeon (128)': 'Dungeon (128)',
+    'Lightmap sichtbar: {} %': 'Light map visible: {} %',
+    'Vorschau: Die Maus führt die Figur, ziehen bewegt die Karte. U oder Esc: beenden.':
+        'Preview: the mouse leads the figure, dragging moves the map. U or Esc: end.',
+    'Zu dieser Area gibt es keine Lightmap. Die Figur wird deshalb nicht beleuchtet.':
+        'This area has no light map, so the figure is not lit.',
+    ', {} Bit. Speichern macht daraus 8 Bit': ', {} bit. Saving turns it into 8 bit',
+    'Umschalt + Mausrad: Pinselgröße. Strg + Mausrad: weicher Rand. Rechtsklick: Farbe aufnehmen, mit Alt aus der Area.':
+        'Shift + wheel: brush size. Ctrl + wheel: soft edge. Right-click: pick colour, with Alt from the area.',
+    'Klick füllt die Fläche mit ähnlicher Farbe. Rechtsklick: Farbe aufnehmen, mit Alt aus der Area.':
+        'Click fills the area of similar colour. Right-click: pick colour, with Alt from the area.',
+    'Umriss klicken. Er wird sofort gefüllt, mit so weichem Rand wie beim Pinsel. Esc: zurück zum Pinsel.':
+        'Click an outline. It is filled at once, with the same soft edge as the brush. Esc: back to the brush.',
+    'Licht {}, {}, {}     ': 'Light {}, {}, {}     ',
     # Seitenleiste
     'Alle Flags als Zahl, 0 bis 255': 'All flags as a number, 0 to 255', 'Flags als Zahl': 'Flags as number',
     'Haken: sichtbar. Doppelklick: hinzoomen.': 'Checked: visible. Double-click: zoom to it.',

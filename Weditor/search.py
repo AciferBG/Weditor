@@ -27,6 +27,8 @@ def cells(size):
 def names(wed, suffix='SR'):
     """Mögliche Dateinamen: Die Nacht-WED benutzt die Karten der Area."""
     s = Path(wed).stem
+    if suffix == 'LM':              # die Nacht hat eine eigene Lightmap
+        return [f'{s[:-1]}LN.bmp' if len(s) > 6 and s[-1].lower() == 'n' else f'{s}LM.bmp']
     return [f'{s}{suffix}.bmp'] + ([f'{s[:-1]}{suffix}.bmp'] if s[-1:].lower() == 'n' else [])
 
 
@@ -44,11 +46,11 @@ def find_all(wed, suffix='SR'):
     return []
 
 
-def load(path):
-    """(Bit je Pixel, Farbnummern oder bei 24 Bit RGB, Rohdaten, Palette)"""
-    path = Path(path)
+def load(path, name=None):
+    """(Bit je Pixel, Farbnummern oder bei 24 Bit RGB, Rohdaten, Palette). path: Datei oder ihr Inhalt."""
+    b, path = path if isinstance(path, bytes) else None, Path(name or path)
     try:
-        b = path.read_bytes()
+        b = path.read_bytes() if b is None else b
     except OSError as e:
         raise EditorError(tr('{} lässt sich nicht lesen: {}', path.name, e.strerror)) from None
     try:
@@ -125,7 +127,7 @@ class SearchMap:
             self.saved = None
         self.want = cells(size)
         self.undo_stack, self.redo_stack, self.before = [], [], None
-        self.over = np.zeros(self.a.shape, bool)        # Zellen, die über den Polygonen liegen, weil später gemalt
+        self.over = np.zeros(self.a.shape[:2], bool)        # Zellen, die über den Polygonen liegen, weil später gemalt
         self.track, self.log = False, None
 
     @property
@@ -135,7 +137,7 @@ class SearchMap:
     @property
     def misfit(self):
         """Um eine oder zwei Zellen zu klein oder zu groß ist üblich und stört nicht."""
-        h, w = self.a.shape
+        h, w = self.a.shape[:2]
         return abs(w - self.want[0]) > 2 or abs(h - self.want[1]) > 2
 
     def data(self, a=None):
@@ -205,7 +207,7 @@ class SearchMap:
 
     def inside(self, pts):
         """Zellen, deren Mitte im Polygon liegt."""
-        h, w = self.a.shape
+        h, w = self.a.shape[:2]
         cx, cy = np.meshgrid(np.arange(w) * CW + CW / 2, np.arange(h) * CH + CH / 2)
         m = np.zeros((h, w), bool)
         x1, y1 = pts[-1]

@@ -1,4 +1,4 @@
-"""Weditor: Wandpolygone (Wallgroups) und Searchmaps von Infinity-Engine-Areas zeichnen.
+"""Weditor: Wandpolygone (Wallgroups), Searchmap, Heightmap und Lightmap von Infinity-Engine-Areas zeichnen.
 
 Copyright (c) 2026 Acifer. MIT License, siehe LICENSE.txt. Developed with the help of Claude (Anthropic)."""
 import datetime
@@ -8,25 +8,27 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QLibraryInfo, QLocale, QPoint, QSettings, QSize, Qt, QTimer, QTranslator, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QIcon, QIntValidator, QKeySequence, QPainter, QPixmap
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDockWidget, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QDockWidget, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QSizePolicy, QSlider,
                                QStackedWidget, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 import files
 import height
 import lang
+import light
 import paint
 import search
 import tiles
+from areas import Areas, mod_root
 from canvas import Canvas
 from files import EditorError
 from lang import tr
 from model import Model
 from paint import BRUSH, FILL, POLY, SELECT
-from ui import ask, tell, theme
+from ui import ask, icon, tell, theme
 from wed import ANIMS, HOVER, SEMI, SHADE, Wed
 
-VERSION = '0.7.2'
+VERSION = '0.8.2'
 CFG = 'wededitor.json'
 U = Qt.ItemDataRole.UserRole
 WARN = QMessageBox.Icon.Warning
@@ -81,7 +83,7 @@ class Main(QMainWindow):
         super().__init__()
         self.cfg = files.load_json(CFG, {})
         self.wed = self.stamp = None
-        self.fig_before, self.pages = False, {}
+        self.fig_before, self.fig_was, self.pages, self.tone = False, False, {}, [1, 1, 1]
         self.loading = self.leaving = False
         self.resize(1500, 940)
         self.setAcceptDrops(True)
@@ -94,6 +96,7 @@ class Main(QMainWindow):
         self.cv.mode.connect(self.on_mode)
         self.cv.closed.connect(self.color_menu)
         self.cv.menu.connect(self.context)
+        self.cv.leave.connect(self.a_clean.trigger)
         self.cv.say.connect(self.say)
         s = self.settings()
         if s.value('geometry'):
@@ -123,7 +126,8 @@ class Main(QMainWindow):
     def build(self):
         cv, mb = self.cv, self.menuBar()
         m = mb.addMenu(tr('Datei'))
-        self.a_open = self.act(m, tr('Öffnen …'), self.pick, 'Ctrl+O')
+        self.a_open = self.act(m, tr('Öffnen …'), self.pick_area, ['O', 'Ctrl+O'], None, tr('Alle Areas der Mod mit der Anzahl ihrer Wallgroups'))
+        self.a_file = self.act(m, tr('Einzelne Datei öffnen …'), self.pick, 'Ctrl+Shift+O')
         self.m_recent = m.addMenu(tr('Zuletzt geöffnet'))
         self.a_save = self.act(m, tr('Speichern'), self.save, 'Ctrl+S')
         self.a_reload = self.act(m, tr('Neu einlesen'), self.reload, 'F5')
@@ -148,13 +152,16 @@ class Main(QMainWindow):
         self.a_del.triggered.connect(lambda *_: cv.remove())
         m.addAction(self.a_del)
         m = mb.addMenu(tr('Ansicht'))
-        self.a_polys = self.act(m, tr('Polygone'), self.toggles, 'H', True, tr('Alle Polygone zeigen oder verbergen'))
+        self.a_polys = self.act(m, tr('Polygone'), self.toggles, 'P', True, tr('Alle Polygone zeigen oder verbergen'))
         self.a_nums = self.act(m, tr('Nummern'), self.toggles, 'J', True, tr('Nummern zeigen oder verbergen'))
-        self.a_fig = self.act(m, tr('Testfigur'), self.toggles, 'T', False, tr('Figur an der Maus zeigt, was verdeckt wird'))
+        self.a_fig = self.act(m, tr('Testfigur'), self.toggle_figure, 'T', False, tr('Figur an der Maus zeigt, was verdeckt wird'))
+        self.a_shine = self.act(m, tr('Figur beleuchten'), self.toggles, '', True, tr('Die Testfigur bekommt Licht und Farbe aus der Lightmap'))
+        self.a_clean = self.act(m, tr('Vorschau'), self.toggle_clean, 'U', False,
+                                tr('Nur Area und Testfigur, beleuchtet wie im Spiel. U oder Esc beendet die Vorschau'))
         self.a_tiles = self.act(m, tr('Tileraster'), self.toggles, 'R', False, tr('Raster der 64 × 64 Pixel großen Tiles'))
-        self.a_missed = self.act(m, tr('Overlay-Prüfung'), self.toggles, 'O', False,
+        self.a_missed = self.act(m, tr('Overlay-Prüfung'), self.toggles, 'X', False,
                                  tr('Umrandet beim gewählten Polygon die Tiles, die DLTCEP bei „Make overlay“ auslassen würde'))
-        self.a_mini = self.act(m, tr('Miniatur der Searchmap'), self.toggles, 'I', True, tr('Kleine Übersicht unten links. Klick darin springt dorthin'))
+        self.a_mini = self.act(m, tr('Miniatur der Karte'), self.toggles, 'I', True, tr('Kleine Übersicht unten links. Klick darin springt dorthin'))
         self.a_sr_show = self.act(m, tr('Searchmap einblenden'), self.toggle_sr, 'K', False, tr('Searchmap durchscheinend über die Karte legen'))
         m.addSeparator()
         self.a_fit = self.act(m, tr('Einpassen'), cv.fit, 'F')
@@ -172,22 +179,35 @@ class Main(QMainWindow):
                                 tr('Zwischen Wallgroups und Searchmap wechseln'))
         self.a_paint.setText(tr('Searchmap bemalen'))
         self.a_paint.setIconText(tr('Searchmap'))
-        self.a_height = self.act(m, tr('Heightmap'), lambda: self.paint_mode(self.cv.height_ if self.a_height.isChecked() else None), 'X', False,
+        self.a_height = self.act(m, tr('Heightmap'), lambda: self.paint_mode(self.cv.height_ if self.a_height.isChecked() else None), 'H', False,
                                  tr('Zwischen Wallgroups und Heightmap wechseln'))
         self.a_height.setText(tr('Heightmap bemalen'))
         self.a_height.setIconText(tr('Heightmap'))
+        self.a_light = self.act(m, tr('Lightmap'), lambda: self.paint_mode(self.cv.light if self.a_light.isChecked() else None), 'L', False,
+                                tr('Zwischen Wallgroups und Lightmap wechseln'))
+        self.a_light.setText(tr('Lightmap bemalen'))
+        self.a_light.setIconText(tr('Lightmap'))
         m.addSeparator()
         self.a_tools = {}
         for t, name, key, tip in ((SELECT, tr('Auswählen'), 'V', tr('Gezeichnete Polygone wählen, verschieben, umfärben')),
-                                  (BRUSH, tr('Pinsel'), 'P', tr('Malen. Umschalt + Klick zieht eine gerade Linie')),
+                                  (BRUSH, tr('Pinsel'), 'B', tr('Malen. Umschalt + Klick zieht eine gerade Linie')),
                                   (POLY, 'Polygon', 'G', tr('Umriss klicken, Doppelklick schließt, dann die Farbe wählen')),
                                   (FILL, tr('Füllen'), 'E', tr('Zusammenhängende Fläche füllen'))):
             self.a_tools[t] = self.act(m, name, lambda t=t: self.pick_tool(t), key, t == BRUSH, tip)
+        m.addSeparator()
+        self.a_modes = {}
+        for t, name, key, tip in ((light.COLOR, tr('Farbe auftragen'), 'C', tr('Die gewählte Farbe auftragen')),
+                                  (light.LIGHTEN, tr('Aufhellen'), 'A', tr('Heller machen, der Farbton bleibt')),
+                                  (light.DARKEN, tr('Abdunkeln'), 'D', tr('Dunkler machen, der Farbton bleibt'))):
+            self.a_modes[t] = self.act(m, name, lambda t=t: self.pick_mode(t), key, t == light.COLOR, tip)
+        self.a_modes[light.COLOR].setIconText(tr('Farbe'))
         m.addSeparator()
         self.a_sr_open = self.act(m, tr('Andere Searchmap öffnen …'), lambda: self.pick_map(self.cv.search))
         self.a_sr_new = self.act(m, tr('Neue Searchmap anlegen …'), lambda: self.new_map(self.cv.search))
         self.a_ht_open = self.act(m, tr('Andere Heightmap öffnen …'), lambda: self.pick_map(self.cv.height_))
         self.a_ht_new = self.act(m, tr('Neue Heightmap anlegen …'), lambda: self.new_map(self.cv.height_))
+        self.a_lm_open = self.act(m, tr('Andere Lightmap öffnen …'), lambda: self.pick_map(self.cv.light))
+        self.a_lm_new = self.act(m, tr('Neue Lightmap anlegen …'), lambda: self.new_map(self.cv.light))
 
         m = mb.addMenu(tr('Hilfe'))
         self.act(m, tr('Anleitung'), self.show_manual, 'F1')
@@ -199,15 +219,19 @@ class Main(QMainWindow):
         self.addToolBar(tb)
         self.a_sel = self.act(QMenu(self), tr('Auswählen'), lambda: cv.draw_mode(False), 'V', True, tr('Auswählen und verschieben'))
         self.a_draw = self.act(QMenu(self), tr('Zeichnen'), lambda: cv.draw_mode(True), 'N', False, tr('Neues Polygon zeichnen'))
-        for group in ((self.a_open, self.a_save, self.a_undo, self.a_redo), (self.a_paint, self.a_height), (self.a_sel, self.a_draw),
-                      (self.a_polys, self.a_nums, self.a_tiles, self.a_fig), (self.a_fit,)):
+        for group in ((self.a_open, self.a_save, self.a_undo, self.a_redo), (self.a_paint, self.a_height, self.a_light), (self.a_sel, self.a_draw),
+                      (self.a_polys, self.a_nums, self.a_tiles, self.a_fig, self.a_clean), (self.a_fit,)):
             for a in group:
                 tb.addAction(a)
                 tb.widgetForAction(a).setFocusPolicy(Qt.FocusPolicy.NoFocus)
             w = QWidget()
-            w.setFixedWidth(14)
+            w.setFixedWidth(10)
             tb.addWidget(w)
         tb.widgetForAction(self.a_save).setObjectName('primary')
+        tb.setIconSize(QSize(20, 20))
+        for a, name in ((self.a_undo, 'undo'), (self.a_redo, 'redo'), (self.a_fit, 'fit')):
+            a.setIcon(icon(name))           # als Zeichen, sonst wird die Leiste zu breit
+            a.setIconVisibleInMenu(False)
 
         w = QWidget()
         w.setMinimumWidth(290)
@@ -273,8 +297,8 @@ class Main(QMainWindow):
         self.panel = QStackedWidget()
         self.panel.addWidget(w)
         self.walls = w
-        for p in (self.cv.search, self.cv.height_):
-            self.pages[p] = self.build_map(p)
+        for p in self.cv.maps:
+            self.pages[p] = self.build_light(p) if p.light else self.build_map(p)
             self.panel.addWidget(self.pages[p])
         self.dock = d
         d.setWidget(self.panel)
@@ -343,7 +367,132 @@ class Main(QMainWindow):
         v.addWidget(w.l_file)
         return w
 
-    # ------------------------------------------------ Searchmap und Heightmap
+    def build_light(self, p):
+        """Seitenleiste für die Lightmap."""
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(12, 10, 12, 10)
+        v.setSpacing(8)
+
+        def button(text, fn, tip=''):
+            b = QPushButton(text, toolTip=tip)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.clicked.connect(lambda *_: fn())
+            return b
+
+        def row(acts):
+            h = QHBoxLayout()
+            for a in acts:
+                b = QToolButton()
+                b.setDefaultAction(a)
+                b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+                b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+                b.setStyleSheet('padding: 6px 4px;')
+                h.addWidget(b)
+            v.addLayout(h)
+
+        def slider(name, lo, hi, fn, tip=''):
+            s, l = QSlider(Qt.Orientation.Horizontal, toolTip=tip), QLabel()
+            s.setRange(lo, hi)
+            s.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            s.valueChanged.connect(lambda n: fn(p, n))
+            setattr(w, 's_' + name, s)
+            setattr(w, 'l_' + name, l)
+            v.addWidget(l)
+            v.addWidget(s)
+        row([self.a_tools[t] for t in (BRUSH, POLY, FILL)])
+        row(self.a_modes.values())
+        slider('size', 1, p.max, self.size_moved, tr('Auch mit Umschalt + Mausrad'))
+        slider('soft', 0, 100, self.soft_moved, tr('Wie weich der Rand ausläuft. Auch mit Strg + Mausrad'))
+        slider('power', 1, 100, self.power_moved, tr('Wie stark ein Pinselstrich wirkt. Mehrere Striche verstärken sich'))
+        v.addWidget(QLabel(tr('Farbe'), objectName='section'))
+        w.b_color = button('', self.choose_color, tr('Farbe wählen'))
+        v.addWidget(w.b_color)
+        slider('bright', 0, 255, self.bright_moved, tr('Helligkeit der gewählten Farbe, der Farbton bleibt'))
+        v.addWidget(QLabel(tr('Rechtsklick nimmt die Farbe aus der Lightmap auf, Alt + Rechtsklick aus der Area.'), objectName='soft', wordWrap=True))
+        v.addWidget(QLabel(tr('Ganze Karte füllen'), objectName='section'))
+        h = QHBoxLayout()
+        for t, n in ((tr('Outdoor (255)'), light.OUTDOOR), (tr('Dungeon (128)'), light.DUNGEON)):
+            h.addWidget(button(t, lambda n=n: self.fill_light(n)))
+        v.addLayout(h)
+        v.addStretch(1)
+        slider('alpha', 0, 100, self.alpha_moved, tr('Nur für die Anzeige. Bei 0 % ist die Lightmap unsichtbar'))
+        w.s_alpha.blockSignals(True)            # die Seite ist noch nicht eingetragen
+        w.s_alpha.setValue(round(p.alpha * 100))
+        w.s_alpha.blockSignals(False)
+        w.l_file = QLabel(objectName='soft', wordWrap=True)
+        v.addWidget(w.l_file)
+        return w
+
+    # ------------------------------------------------ Lightmap
+    def soft_moved(self, p, n):
+        p.soft = n / 100
+        self.pages[p].l_soft.setText(tr('Weicher Rand: {} %', n))
+        self.cv.update()
+
+    def power_moved(self, p, n):
+        if not self.loading:
+            p.powers[p.mode] = n / 100
+        self.pages[p].l_power.setText(tr('Stärke: {} %', n))
+
+    def bright_moved(self, p, n):
+        if not self.loading:
+            p.color = tuple(round(c * n) for c in self.tone)
+            self.show_color(p)
+
+    def show_color(self, p):
+        w, (r, g, b) = self.pages[p], p.color
+        w.l_bright.setText(tr('Helligkeit: {}', max(p.color)))
+        w.b_color.setText(f'{r}, {g}, {b}')
+        dark = r * 299 + g * 587 + b * 114 > 128000
+        w.b_color.setStyleSheet(f'background: rgb({r}, {g}, {b}); color: {"#101513" if dark else "#ffffff"}; padding: 9px;')
+        self.cv.update()
+
+    def choose_color(self):
+        p = self.cv.light
+        c = QColorDialog.getColor(QColor(*p.color), self, tr('Farbe wählen'))
+        if c.isValid():
+            p.color, p.mode = (c.red(), c.green(), c.blue()), light.COLOR
+            self.on_pick()
+
+    def pick_mode(self, t):
+        self.cv.light.mode = t
+        self.on_pick()
+        self.cv.update()
+
+    def fill_light(self, n):
+        cv = self.cv
+        if not cv.paint.busy and not cv.draft and not cv.drag:
+            cv.light.fill_all(n)
+
+    def toggle_figure(self):
+        """Testfigur. In der Lightmap blendet sie alles andere aus, sonst wäre das Licht nicht zu beurteilen."""
+        if self.cv.paint.on and self.cv.paint.light:
+            self.a_clean.setChecked(self.a_fig.isChecked())
+            self.toggle_clean()
+            self.a_fig.setChecked(self.cv.clean)
+        self.toggles()
+
+    def toggle_clean(self):
+        """Vorschau: Area und Testfigur ohne Hilfslinien."""
+        cv, on = self.cv, self.a_clean.isChecked()
+        if on == cv.clean:
+            return
+        if on and (cv.drag or cv.paint.busy or cv.draft or not self.wed):
+            self.a_clean.setChecked(False)
+            return self.say(tr('Erst das offene Polygon schließen (Enter) oder verwerfen (Esc).')) if cv.draft else None
+        cv.clean = on
+        if on:
+            self.fig_was = self.a_fig.isChecked() and not (cv.paint.on and cv.paint.light)
+            self.a_fig.setChecked(True)
+            if not cv.light.map:
+                self.say(tr('Zu dieser Area gibt es keine Lightmap. Die Figur wird deshalb nicht beleuchtet.'))
+        else:
+            self.a_fig.setChecked(self.fig_was)
+        self.toggles()
+        self.on_pick()
+
+    # ------------------------------------------------ Karten
     def size_moved(self, p, n):
         p.size = n
         self.pages[p].l_size.setText(tr('Pinsel: 1 Zelle') if n == 1 else tr('Pinsel: {} Zellen', n))
@@ -351,7 +500,7 @@ class Main(QMainWindow):
 
     def alpha_moved(self, p, n):
         p.alpha = n / 100
-        self.pages[p].l_alpha.setText(tr('Deckkraft: {} %', n))
+        self.pages[p].l_alpha.setText(tr('Lightmap sichtbar: {} %', n) if p.light else tr('Deckkraft: {} %', n))
         self.cv.update()
 
     def color_picked(self, p, n):
@@ -406,7 +555,7 @@ class Main(QMainWindow):
         """Zeichnen an oder aus, bei den Wallgroups oder auf einer Karte."""
         p = self.cv.paint
         if p.on and p.vector:
-            p.tool = POLY if on else SELECT
+            p.tool = POLY if on else BRUSH if p.light else SELECT
         self.a_draw.setChecked(on)
         self.a_sel.setChecked(not on)
         self.on_pick()
@@ -420,6 +569,8 @@ class Main(QMainWindow):
             cv.update()
 
     def pick_tool(self, t):
+        if t == SELECT and self.cv.paint.light:
+            return self.on_pick()
         self.cv.paint.set_tool(t)
         self.on_pick()
 
@@ -436,6 +587,9 @@ class Main(QMainWindow):
 
     def paint_mode(self, new):
         """Wallgroups (None), Searchmap oder Heightmap bearbeiten."""
+        if self.cv.clean:
+            self.a_clean.setChecked(False)
+            self.toggle_clean()
         cv, old = self.cv, self.cv.paint if self.cv.paint.on else None
         if new is old:
             pass
@@ -456,11 +610,11 @@ class Main(QMainWindow):
             cv.paint = new or cv.search
             if new:
                 new.on = True
-            if new is cv.height_:                       # die Testfigur zeigt, was die Höhe bewirkt
-                self.fig_before = self.a_fig.isChecked()
-                self.a_fig.setChecked(True)
-            elif old is cv.height_:
+            if old in (cv.height_, cv.light):
                 self.a_fig.setChecked(self.fig_before)
+            if new in (cv.height_, cv.light):           # Höhe: Die Figur zeigt die Wirkung. Licht: Sie blendet die Karte aus
+                self.fig_before = self.a_fig.isChecked()
+                self.a_fig.setChecked(new is cv.height_)
             self.toggles()
             if new:
                 new.set_tool(new.tool)
@@ -468,6 +622,7 @@ class Main(QMainWindow):
                 cv.draw_mode(False)
         self.a_paint.setChecked(new is cv.search)
         self.a_height.setChecked(new is cv.height_)
+        self.a_light.setChecked(new is cv.light)
         self.panel.setCurrentWidget(self.pages.get(new, self.walls))
         self.dock.setWindowTitle(self.title(new) if new else tr('Wallgroups'))
         for a in (self.a_sel, self.a_draw):
@@ -477,7 +632,7 @@ class Main(QMainWindow):
 
     @staticmethod
     def title(p):
-        return tr('Heightmap') if p.high else tr('Searchmap')
+        return tr('Heightmap') if p.high else tr('Lightmap') if p.light else tr('Searchmap')
 
     def need_map(self, p):
         """Noch keine Datei: suchen lassen oder anlegen."""
@@ -500,7 +655,7 @@ class Main(QMainWindow):
             return False
         self.set_map(p, m, more)
         if m.misfit and not p.high:                     # eine zu kleine Heightmap stört das Spiel nicht
-            h, w = m.a.shape
+            h, w = m.a.shape[:2]
             tell(self, self.title(p), tr('{} hat {} × {} Zellen, zur Area gehören {} × {}. Ist das die richtige Datei?', Path(path).name, w, h,
                                          m.want[0], m.want[1]), WARN)
         return True
@@ -525,11 +680,13 @@ class Main(QMainWindow):
         if path.exists() and ask(self, self.title(p), tr('{} gibt es schon. Beim Speichern würde sie ersetzt.', path.name),
                                  tr('Trotzdem neu anlegen'), tr('Abbrechen')) == 1:
             return False
-        n = 0 if p.high else ask(self, tr('Neue Searchmap'), tr('Womit soll die Karte gefüllt sein?'), tr('Schwarz (Hindernis)'),
+        n = 0 if p.high else ask(self, tr('Neue Lightmap'), tr('Womit soll die Karte gefüllt sein?'), tr('Outdoor (255)'), tr('Dungeon (128)'),
+                                 tr('Abbrechen')) if p.light else ask(self, tr('Neue Searchmap'), tr('Womit soll die Karte gefüllt sein?'), tr('Schwarz (Hindernis)'),
                                  tr('Weiß (begehbar)'), tr('Abbrechen'))
         if n == 2 or not self.drop_ok(p):
             return False
-        m = p.kind(self.wed.size, None, height.ZERO if p.high else 0 if n == 0 else 15)
+        fill = height.ZERO if p.high else (light.OUTDOOR, light.DUNGEON)[n] if p.light else 0 if n == 0 else 15
+        m = p.kind(self.wed.size, None, fill)
         m.path = path
         self.set_map(p, m)
         return True
@@ -542,6 +699,31 @@ class Main(QMainWindow):
         f, _ = QFileDialog.getOpenFileName(self, tr('WED öffnen'), self.cfg.get('dir', ''), 'WED (*.wed *.WED)')
         if f:
             self.open(f)
+
+    def pick_area(self):
+        """Area aus der Liste der Mod wählen."""
+        root = self.cfg.get('areas_root')
+        if self.wed and not (root and Path(root) in self.wed.path.resolve().parents):
+            root = mod_root(self.wed.path)
+        last = next((x for x in self.cfg.get('recent', []) if Path(x).is_file()), None)
+        if last and not (root and Path(root).is_dir()):
+            root = mod_root(last)               # beim ersten Mal: die Mod der zuletzt geöffneten Area
+        if not root or not Path(root).is_dir():
+            root = QFileDialog.getExistingDirectory(self, tr('Ordner der Mod'), self.cfg.get('dir', ''))
+        if not root:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            d = Areas(self, root, self.wed and self.wed.path.resolve(), self.cfg.get('no_walls', []))
+        finally:
+            QApplication.restoreOverrideCursor()
+        d.exec()
+        self.cfg['areas_root'], self.cfg['no_walls'] = str(d.root), sorted(d.skip)
+        self.store()
+        if d.path:
+            self.open(d.path)
+        elif d.other:
+            self.pick()
 
     def open(self, path, quiet=False):
         if not quiet and not self.maybe_save():
@@ -568,7 +750,7 @@ class Main(QMainWindow):
         self.cv.draft = []
         self.paint_mode(None)
         self.cv.load(img, Model(w.polys, w.size))
-        for p in (self.cv.search, self.cv.height_):
+        for p in self.pages:
             mine = self.cfg.get(p.kind.suffix.lower(), {}).get(str(path))
             fs = search.find_all(path, p.kind.suffix)
             fs = [Path(mine)] + [f for f in fs if f != Path(mine)] if mine and Path(mine).exists() else fs
@@ -687,7 +869,7 @@ class Main(QMainWindow):
             return False
         self.commit_fields()
         m, w = self.cv.walls, self.wed
-        maps = [p for p in self.pages if p.dirty]
+        maps = [p for p in self.pages if p.dirty or p.light and p.on and p.map.bits != 8]     # 24 Bit wird immer zu 8 Bit
         twin = self.twin if self.twin and self.c_twin.isChecked() else None
         try:
             if twin:
@@ -722,6 +904,8 @@ class Main(QMainWindow):
         for p, (f, data) in zip(maps, extra):
             p.bake()                    # die Polygone haben ihren Dienst getan
             p.map.raw, p.map.saved = data, p.map.a.copy()
+            if p.light:
+                p.map.bits = 8
             p.stamp = self.mtime(f)
         self.on_change()
         self.say(tr('Gespeichert: ') + tr(' und ').join(p.name for p, _ in out), 8000)
@@ -759,7 +943,7 @@ class Main(QMainWindow):
         new.show()
         if self.wed:
             new.open(self.wed.path, True)
-            q = new.cv.height_ if cv.paint is cv.height_ else new.cv.search
+            q = new.cv.maps[cv.maps.index(cv.paint)]
             new.paint_mode(q if cv.paint.on and q.map else None)
             new.cv.zoom, new.cv.off, new.cv.fit_later = cv.zoom, cv.off, False
             new.cv.refresh()
@@ -906,6 +1090,8 @@ class Main(QMainWindow):
     def toggles(self):
         cv = self.cv
         cv.show_polys, cv.show_numbers, cv.show_figure = (a.isChecked() for a in (self.a_polys, self.a_nums, self.a_fig))
+        cv.shine = self.a_shine.isChecked()
+        cv.clock.start() if cv.show_figure and cv.sprite else cv.clock.stop()
         cv.show_tiles, cv.show_missed, cv.show_mini = (a.isChecked() for a in (self.a_tiles, self.a_missed, self.a_mini))
         cv.refresh()
 
@@ -964,9 +1150,11 @@ class Main(QMainWindow):
             if p.map:
                 a = p.map
                 t = tr('{}, {} × {} Zellen', a.path.name, a.a.shape[1], a.a.shape[0]) + (tr(', noch nicht gespeichert') if a.saved is None else '')
+                if p.light and a.bits != 8:
+                    t += tr(', {} Bit. Speichern macht daraus 8 Bit', a.bits)
                 if p.more:
-                    t += tr('. Achtung: Dieselbe Datei liegt auch in „{}“. Gespeichert wird nur die in „{}“.', p.more[0].parent.name,
-                            a.path.parent.name)
+                    t += tr('. Achtung: Dieselbe Datei liegt auch in „{}“. Gespeichert wird nur die in „{}“.', '/'.join(p.more[0].parent.parts[-2:]),
+                            '/'.join(a.path.parent.parts[-2:]))
                 page.l_file.setText(t)
                 page.l_file.setToolTip('\n'.join(str(x) for x in [a.path, *p.more]))
         self.on_pick()
@@ -978,35 +1166,49 @@ class Main(QMainWindow):
     def on_pick(self):
         cv, m = self.cv, self.cv.walls
         has, ps, p = bool(self.wed), m.chosen(), cv.paint
-        walls = has and not p.on
+        walls = has and not p.on and not cv.clean
         for a in (self.a_save, self.a_reload, self.a_tis, self.a_fit, self.a_one, self.a_paint, self.a_height, self.a_sr_show,
-                  self.a_sr_open, self.a_sr_new, self.a_ht_open, self.a_ht_new, self.a_tiles, self.a_missed):
+                  self.a_sr_open, self.a_sr_new, self.a_ht_open, self.a_ht_new, self.a_lm_open, self.a_lm_new, self.a_light, self.a_clean, self.a_tiles, self.a_missed):
             a.setEnabled(has)
         for a in (self.a_sel, self.a_draw):
             a.setEnabled(walls)
         for a in (self.a_paste, self.a_all):
-            a.setEnabled(has and not cv.raster)
+            a.setEnabled(has and not cv.raster and not cv.clean and not (p.on and p.light))
         if p.on and len({s.flags for s in p.shapes.chosen()}) == 1:      # die Farbliste folgt dem gewählten Polygon
             i = p.shapes.chosen()[0].flags
             p.color = i if i in p.choices else height.pick(i)
         for t, a in self.a_tools.items():
-            a.setEnabled(p.on)
+            a.setEnabled(p.on and not cv.clean and not (t == SELECT and p.light))
             a.setChecked(t == p.tool)
+        for t, a in self.a_modes.items():
+            a.setEnabled(p.on and p.light and not cv.clean)
+            a.setChecked(t == cv.light.mode)
         self.loading = True
         for q, page in self.pages.items():
-            page.colors.setCurrentRow(q.choices.index(q.color))
             page.s_size.setValue(q.size)
+            if q.light:
+                top = max(q.color)
+                if top:                         # Schwarz hat keinen Farbton, dann gilt der letzte
+                    self.tone = [c / top for c in q.color]
+                page.s_bright.setValue(top)
+                page.s_soft.setValue(round(q.soft * 100))
+                page.s_power.setValue(round(q.power * 100))
+                self.soft_moved(q, round(q.soft * 100))
+                self.power_moved(q, round(q.power * 100))
+                self.show_color(q)
+            else:
+                page.colors.setCurrentRow(q.choices.index(q.color))
         self.loading = False
         for q, page in self.pages.items():
             self.size_moved(q, q.size)
             self.alpha_moved(q, page.s_alpha.value())
-        self.panel.setEnabled(has)
+        self.panel.setEnabled(has and not cv.clean)
         self.a_undo.setEnabled(self.can_undo())
         self.a_redo.setEnabled(bool(p.future if p.on else m.redo_stack))
         for a in (self.a_copy, self.a_mx, self.a_my, self.a_del):
-            a.setEnabled(bool(cv.m.sel))
+            a.setEnabled(bool(cv.m.sel) and not cv.clean)
         for a in (self.a_shade, self.a_white, self.b_white):
-            a.setEnabled(bool(ps))
+            a.setEnabled(bool(ps) and walls)
         self.b_white.setChecked(bool(ps) and all(q.uid in cv.white for q in ps))
         if not has:
             self.c_twin.hide()
@@ -1043,6 +1245,16 @@ class Main(QMainWindow):
         cv, p = self.cv, self.cv.paint
         return bool(p.past if p.on else cv.walls.undo_stack) or bool(cv.draft)
 
+    def move_light(self):
+        p, c, cv = self.cv.paint, self.cv.paint.here(), self.cv
+        self.l_info.setText({
+            BRUSH: tr('Umschalt + Mausrad: Pinselgröße. Strg + Mausrad: weicher Rand. Rechtsklick: Farbe aufnehmen, mit Alt aus der Area.'),
+            FILL: tr('Klick füllt die Fläche mit ähnlicher Farbe. Rechtsklick: Farbe aufnehmen, mit Alt aus der Area.'),
+            POLY: tr('{} Punkte. Doppelklick, Enter oder Klick auf den ersten Punkt schließt, Rück nimmt den letzten zurück.', len(cv.draft))
+            if cv.draft else tr('Umriss klicken. Er wird sofort gefüllt, mit so weichem Rand wie beim Pinsel. Esc: zurück zum Pinsel.')}[p.tool])
+        t = tr('RGB {}, {}, {}     Zelle {}, {}     ', *map(int, p.map.a[c[1], c[0]]), *c) if c else ''
+        self.l_pos.setText(f'{t}{self.tile_text()}{round(cv.zoom * 100)} %')
+
     def move_search(self):
         p, c = self.cv.paint, self.cv.paint.here()
         self.l_info.setText({
@@ -1070,9 +1282,14 @@ class Main(QMainWindow):
         cv = self.cv
         if not self.wed:
             return
+        if cv.clean:
+            self.a_undo.setEnabled(self.can_undo())
+            rgb = cv.light.at(*cv.to_map(cv.mouse)) if cv.mouse is not None and cv.light.map else None
+            self.l_info.setText(tr('Vorschau: Die Maus führt die Figur, ziehen bewegt die Karte. U oder Esc: beenden.'))
+            return self.l_pos.setText((tr('Licht {}, {}, {}     ', *rgb) if rgb else '') + f'{round(cv.zoom * 100)} %')
         if cv.paint.on:
             self.a_undo.setEnabled(self.can_undo())
-            return self.move_search()
+            return self.move_light() if cv.paint.light else self.move_search()
         self.a_undo.setEnabled(self.can_undo())
         if cv.drag and cv.drag['live'] and cv.drag['kind'] == 'move' and len(cv.m.pts) == 1:
             u, i = next(iter(cv.m.pts))

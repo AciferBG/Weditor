@@ -1,6 +1,6 @@
 """Aussehen und Meldungen, wie in den anderen Editoren."""
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import QMessageBox
 
 QSS = '''
@@ -18,16 +18,17 @@ QDockWidget > QWidget { background: #171d1b; }
 QMainWindow::separator { background: #35423c; width: 4px; height: 4px; }
 QPushButton, QToolButton { background: #222c28; border: 1px solid #46554e; border-radius: 4px; padding: 6px 12px; }
 QPushButton:hover, QToolButton:hover { background: #2e3a35; }
-QToolBar QToolButton { padding: 6px 9px; }
+QToolBar QToolButton { padding: 6px 7px; }
 QToolButton:checked { background: #414b86; border-color: #7884d4; }
 QPushButton:disabled, QToolButton:disabled { color: #6d7a72; border-color: #35423c; }
 #primary { background: #5c68b8; border-color: #5c68b8; color: #fff; font-weight: 600; } #primary:hover { background: #6a77cc; }
 #primary:disabled { background: #2a3040; border-color: #46554e; color: #8a978f; }
-QLineEdit, QListWidget { background: #141a18; border: 1px solid #46554e; border-radius: 4px; padding: 5px;
+QLineEdit, QListWidget, QTreeWidget { background: #141a18; border: 1px solid #46554e; border-radius: 4px; padding: 5px;
   selection-background-color: #5c68b8; }
 QLineEdit:focus, QListWidget:focus { border-color: #7884d4; }
 QLineEdit:disabled { color: #6d7a72; border-color: #35423c; }
-QListWidget { background: #101513; } QListWidget::item { padding: 3px; }
+QListWidget, QTreeWidget { background: #101513; } QListWidget::item, QTreeWidget::item { padding: 3px; }
+QHeaderView::section { background: #26302c; border: 0; border-right: 1px solid #46554e; padding: 6px 10px; }
 QListWidget::item:selected { background: #414b86; color: #fff; }
 QToolTip { background: #26302c; color: #e6ebe7; border: 1px solid #46554e; }
 QScrollBar { background: #171d1b; border: 0; } QScrollBar:vertical { width: 11px; } QScrollBar:horizontal { height: 11px; }
@@ -35,11 +36,43 @@ QScrollBar::handle { background: #46554e; border-radius: 4px; margin: 2px; min-h
 QScrollBar::handle:hover { background: #5a6a62; } QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QCheckBox { spacing: 8px; } QCheckBox:disabled { color: #6d7a72; }
-QCheckBox::indicator, QListWidget::indicator { width: 15px; height: 15px; border: 1px solid #7d8c84; border-radius: 3px; background: #141a18; }
-QCheckBox::indicator:checked, QListWidget::indicator:checked { background: #7884d4; border-color: #b9c1f2; }
+QCheckBox::indicator, QListWidget::indicator, QTreeWidget::indicator { width: 15px; height: 15px; border: 1px solid #7d8c84; border-radius: 3px; background: #141a18; }
+QCheckBox::indicator:checked, QListWidget::indicator:checked, QTreeWidget::indicator:checked { background: #7884d4; border-color: #b9c1f2; }
 QCheckBox::indicator:indeterminate { background: #46554e; } QCheckBox::indicator:disabled { border-color: #46554e; }
 #section { color: #f0c674; font-weight: 600; font-size: 16px; } #soft { color: #a9b6ae; font-size: 13px; }
 '''
+
+
+def icon(name):
+    """Kleine Zeichen für die Werkzeugleiste: undo, redo, fit."""
+    out = QIcon()
+    for mode, color in ((QIcon.Mode.Normal, '#e6ebe7'), (QIcon.Mode.Disabled, '#6d7a72')):
+        pm = QPixmap(40, 40)
+        pm.fill(Qt.GlobalColor.transparent)
+        g = QPainter(pm)
+        g.setRenderHint(QPainter.RenderHint.Antialiasing)
+        g.setPen(QPen(QColor(color), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p = QPainterPath()
+        if name == 'fit':
+            for x, y, dx, dy in ((6, 6, 9, 9), (34, 6, -9, 9), (6, 34, 9, -9), (34, 34, -9, -9)):
+                p.moveTo(x + dx, y)
+                p.lineTo(x, y)
+                p.lineTo(x, y + dy)
+        else:
+            if name == 'redo':
+                g.translate(40, 0)
+                g.scale(-1, 1)
+            p.moveTo(14, 6)
+            p.lineTo(6, 14)
+            p.lineTo(14, 22)
+            p.moveTo(6, 14)
+            p.lineTo(23, 14)
+            p.cubicTo(38, 14, 38, 34, 23, 34)
+            p.lineTo(12, 34)
+        g.drawPath(p)
+        g.end()
+        out.addPixmap(pm, mode)
+    return out
 
 
 def theme(app):

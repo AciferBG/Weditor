@@ -1,15 +1,16 @@
 """Die Karte: Zoomen, Verschieben, Zeichnen, Greifen."""
 import math
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QLineEdit, QApplication, QWidget
 
+import figure
 from model import Model
 from height import HeightMap
 from lang import tr
 from overlay import TILE, missed
-from paint import MAX, YELLOW, Paint
+from paint import YELLOW, LightPaint, Paint
 from wed import SEMI, MapPoly, inside
 
 GREEN, BRIGHT, RED = QColor('#00e640'), QColor('#7dff9b'), QColor('#ff2a2a')
@@ -34,6 +35,7 @@ class Canvas(QWidget):
     mode = Signal(bool)             # Zeichnen an oder aus
     menu = Signal(object, object)   # Bildschirmposition, Kartenpunkt
     say = Signal(str)
+    leave = Signal()                # Esc in der Vorschau
     closed = Signal()               # neues Polygon auf Searchmap oder Heightmap, die Farbe fehlt noch
 
     def __init__(self):
@@ -50,7 +52,12 @@ class Canvas(QWidget):
         self.hot = None                                 # ('punkt', uid, n), ('kante', uid, n) oder ('fläche', uid)
         self.fit_later = True
         self.cache = {}
-        self.search, self.height_ = Paint(self), Paint(self, HeightMap)
+        self.search, self.height_, self.light = Paint(self), Paint(self, HeightMap), LightPaint(self)
+        self.maps = (self.search, self.height_, self.light)
+        self.img, self.clean, self.shine = None, False, True      # clean: Vorschau ohne alle Hilfslinien; shine: Figur beleuchten
+        self.sprite, self.tick, self.lit = figure.load(), 0, {}
+        self.clock = QTimer(self, interval=66)                    # das Spiel zeigt 15 Bilder in der Sekunde
+        self.clock.timeout.connect(self.animate)
         self.paint = self.search            # die Karte, die gerade bemalt wird
         self.show_tiles, self.show_missed, self.gaps = False, False, {}
         self.show_mini, self.mini_drag, self.white = True, False, set()     # white: weiß gefüllte Wandpolygone, nur Anzeige
@@ -73,7 +80,8 @@ class Canvas(QWidget):
         self.hidden.clear()
         self.white.clear()
         self.gaps = {}
-        for p in (self.search, self.height_):
+        self.img = img
+        for p in self.maps:
             p.load(None)
         self.drawing, self.draft, self.drag, self.pan, self.hot = False, [], None, None, None
         self.mode.emit(False)
@@ -150,7 +158,7 @@ class Canvas(QWidget):
 
     def probe(self, pos, only_area=False):
         """Was liegt unter der Maus? Punkte vor Kanten vor Flächen; Punkte und Kanten nur bei gewählten Polygonen."""
-        if self.drawing or self.raster or not self.m.size[0] or self.in_mini(pos):
+        if self.drawing or self.raster or self.clean or not self.m.size[0] or self.in_mini(pos):
             return None
         x, y = pos.x(), pos.y()
         if not only_area:
@@ -212,7 +220,10 @@ class Canvas(QWidget):
             return self.say.emit(tr('Ein Polygon braucht mindestens drei Punkte.'))
         pts, self.draft = self.draft, []
         if self.paint.on:
-            if self.paint.add_shape(pts):
+            if self.paint.light:            # wird gleich zu Zellen, das nächste Polygon kann folgen
+                if not self.paint.add_shape(pts):
+                    self.changed.emit()
+            elif self.paint.add_shape(pts):
                 self.drawing = False
                 self.mode.emit(False)
                 self.changed.emit()
@@ -239,16 +250,18 @@ class Canvas(QWidget):
         self.mouse = pos = e.position()
         if not self.m.size[0]:
             return
-        if e.button() == B.MiddleButton or e.button() == B.LeftButton and self.space:
+        if e.button() == B.MiddleButton or e.button() == B.LeftButton and (self.space or self.clean):
             self.pan = (e.button(), pos, QPointF(self.off))
             return self.shape()
-        if self.pan or self.drag:
+        if self.pan or self.drag or self.clean:
             return
         if e.button() == B.LeftButton and self.in_mini(pos):
             self.mini_drag = True
             return self.mini_go(pos)
         if self.raster:
             return self.paint.press(e)
+        if e.button() == B.RightButton and self.paint.on and self.paint.light and not self.draft:
+            return self.paint.pick(e)
         if e.button() == B.RightButton:
             return self.right(e)
         if e.button() != B.LeftButton:
@@ -385,9 +398,14 @@ class Canvas(QWidget):
 
     def wheelEvent(self, e):
         d = e.angleDelta().y() or e.pixelDelta().y()
-        if self.raster and e.modifiers() & M.ShiftModifier:       # Pinselgröße
-            d = d or e.angleDelta().x()
-            self.paint.size = max(1, min(MAX, self.paint.size + (d > 0) - (d < 0)))
+        p, d = self.paint, d or e.angleDelta().x()
+        soft = p.light and e.modifiers() & M.ControlModifier
+        if self.raster and not self.clean and not p.busy and (soft or e.modifiers() & M.ShiftModifier):
+            k = (d > 0) - (d < 0)
+            if soft:                        # weicher Rand
+                p.soft = max(0, min(1, round(p.soft + k * .05, 2)))
+            else:                           # Pinselgröße, große Pinsel in größeren Schritten
+                p.size = max(1, min(p.max, p.size + k * (1 + p.size // 20)))
             self.picked.emit()
             self.update()
             return e.accept()
@@ -424,7 +442,8 @@ class Canvas(QWidget):
 
     def shape(self):
         C, h = Qt.CursorShape, self.hot
-        c = C.ClosedHandCursor if self.pan else C.OpenHandCursor if self.space else C.PointingHandCursor if self.in_mini(self.mouse) else C.CrossCursor if self.drawing or self.raster else \
+        ghost = self.clean and self.show_figure and self.sprite
+        c = C.ClosedHandCursor if self.pan else C.BlankCursor if ghost else C.OpenHandCursor if self.clean else C.OpenHandCursor if self.space else C.PointingHandCursor if self.in_mini(self.mouse) else C.CrossCursor if self.drawing or self.raster else \
             C.SizeAllCursor if h and (h[0] == 'punkt' or h[0] == 'fläche' and h[1] in self.m.sel) else \
             C.PointingHandCursor if h else C.ArrowCursor
         if self.cursor().shape() != c:
@@ -432,7 +451,7 @@ class Canvas(QWidget):
 
     # ------------------------------------------------ Tasten
     def event(self, e):
-        if e.type() == QEvent.Type.KeyPress and e.key() in (K.Key_Tab, K.Key_Backtab) and self.m.sel and not self.drawing:
+        if e.type() == QEvent.Type.KeyPress and e.key() in (K.Key_Tab, K.Key_Backtab) and self.m.sel and not self.drawing and not self.clean:
             self.m.step_point(-1 if e.key() == K.Key_Backtab else 1)
             self.picked.emit()
             self.refresh()
@@ -444,6 +463,8 @@ class Canvas(QWidget):
         if k == K.Key_Space:
             if not e.isAutoRepeat():
                 self.hold_space(True)
+        elif self.clean:
+            self.leave.emit() if k == K.Key_Escape else super().keyPressEvent(e)
         elif self.raster:
             if not self.paint.key(e):
                 super().keyPressEvent(e)
@@ -547,8 +568,12 @@ class Canvas(QWidget):
             return
         z = self.zoom
         self.paint_map(g, W, H, z)
-        self.search.draw(g)
-        self.height_.draw(g)
+        if self.clean:                      # nur Area und Figur, wie im Spiel
+            g.translate(self.off)
+            g.scale(z, z)
+            return self.paint_figure(g) if self.show_figure and self.mouse and not self.pan else None
+        for p in self.maps:
+            p.draw(g)
         if self.show_tiles:
             self.paint_tiles(g, W, H, z)
         view = QRectF(-self.off.x() / z, -self.off.y() / z, self.width() / z, self.height() / z)
@@ -574,8 +599,8 @@ class Canvas(QWidget):
             g.drawPolyline(base)
             g.setPen(self.pen(RED, 3, not p.based))
             g.drawPolyline(base)
-        self.search.draw_shapes(g)
-        self.height_.draw_shapes(g)
+        for p in self.maps:
+            p.draw_shapes(g)
         if self.show_missed and not self.paint.on:
             self.paint_missed(g)
         if self.show_figure and self.mouse and not self.drag and not self.pan:
@@ -613,6 +638,8 @@ class Canvas(QWidget):
         g.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, z < 1)
         g.drawPixmap(QRectF(self.off.x() + x0 / sx * z, self.off.y() + y0 / sy * z, (x1 - x0) / sx * z, (y1 - y0) / sy * z),
                      pm, QRectF(x0, y0, x1 - x0, y1 - y0))
+        if self.clean:
+            return
         if z >= 12:                         # Pixelraster
             g.setPen(QColor(255, 255, 255, 26))
             for x in range(max(0, x0), x1 + 1):
@@ -717,7 +744,7 @@ class Canvas(QWidget):
         """(Karte, Rechteck auf dem Bildschirm) oder None."""
         p = self.paint if self.paint.on else self.search
         W, H = self.walls.size
-        if not self.show_mini or not W or not p.map or not (p.on or p.show):
+        if self.clean or not self.show_mini or not W or not p.map or not (p.on or p.show):
             return None
         s = min(240 / W, 190 / H)
         return p, QRectF(12, self.height() - H * s - 12, W * s, H * s)
@@ -745,7 +772,7 @@ class Canvas(QWidget):
         g.drawRect(r)
         g.setClipRect(r)
         g.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, r.width() < p.cells.shape[1])
-        rows, cols = p.cells.shape
+        rows, cols = p.cells.shape[:2]
         g.drawPixmap(QRectF(r.x(), r.y(), r.width() * cols * 16 / W, r.height() * rows * 12 / H), p.image(), QRectF(0, 0, cols, rows))
         k = r.width() / W
         g.setBrush(Qt.BrushStyle.NoBrush)
@@ -759,10 +786,38 @@ class Canvas(QWidget):
         g.drawRect(r)
         g.restore()
 
+    def animate(self):
+        """Nächstes Bild der Testfigur."""
+        if not self.sprite or not self.show_figure or self.mouse is None or not self.isVisible():
+            return
+        self.tick += 1
+        z = self.zoom
+        self.update(QRectF(self.mouse.x() - 60 * z - 4, self.mouse.y() - 90 * z - 4, 120 * z + 8, 115 * z + 8).toAlignedRect())
+
+    def frame(self, light):
+        """(beleuchtetes Bild, Mitte x, Mitte y) der Testfigur; light None: einfarbiger Umriss."""
+        frames, order = self.sprite
+        i = order[self.tick % len(order)]
+        px, cx, cy = frames[i]
+        pm = self.lit.get((i, light))
+        if pm is None:
+            if len(self.lit) > 300:
+                self.lit.clear()
+            a = figure.lit(px, light or (0, 0, 0))
+            if light is None:
+                a[..., :3] = (255, 179, 71)
+            pm = self.lit[i, light] = QPixmap.fromImage(
+                QImage(a.data, a.shape[1], a.shape[0], 4 * a.shape[1], QImage.Format.Format_RGBA8888).copy())
+        return pm, cx, cy
+
     def paint_figure(self, g):
-        """Testfigur in ungefährer Größe eines Menschen; verdeckte Teile sind blass."""
+        """Testfigur: von Wänden verdeckte Teile sind blass, das Licht kommt aus der Lightmap."""
         x, y = self.to_map(self.mouse)
         up = self.height_.offset(x, y)
+        glow = self.light.at(x, y) if self.shine else (255, 255, 255)
+        if self.sprite:
+            return self.paint_sprite(g, x, y, up, glow)
+        paint = QColor(255 * glow[0] // 255, 179 * glow[1] // 255, 71 * glow[2] // 255)
         fig = QPainterPath()
         fig.setFillRule(Qt.FillRule.WindingFill)
         fig.addEllipse(QPointF(x, y - 53), 4.5, 5.5)
@@ -782,7 +837,40 @@ class Canvas(QWidget):
         g.setPen(self.pen(QColor('#4cff7a'), 2))
         g.setBrush(Qt.BrushStyle.NoBrush)
         g.drawEllipse(QPointF(x, y), 13, 9)
-        g.fillPath(fig.subtracted(full).subtracted(half), QColor('#ffb347'))
-        g.fillPath(half.subtracted(full), QColor(255, 179, 71, 130))
+        g.fillPath(fig.subtracted(full).subtracted(half), paint)
+        paint.setAlpha(130)
+        g.fillPath(half.subtracted(full), paint)
         g.setPen(self.pen(QColor(255, 179, 71, 170), 1))
         g.drawPath(fig)
+
+    def paint_sprite(self, g, x, y, up, glow):
+        pm, cx, cy = self.frame(glow)
+        r = QRectF(x - cx, y - cy - up, pm.width(), pm.height())
+        full, half = QPainterPath(), QPainterPath()
+        for p in self.walls.polys:
+            if len(p.pts) > 2 and p.behind(x, y):
+                body = self.paths(p)[0]
+                if body.intersects(r):
+                    if p.flags & SEMI:
+                        half = half.united(body)
+                    else:
+                        full = full.united(body)
+        g.save()
+        g.setRenderHint(QPainter.RenderHint.Antialiasing)
+        g.setPen(self.pen(QColor('#4cff7a'), 2))
+        g.setBrush(Qt.BrushStyle.NoBrush)
+        g.drawEllipse(QPointF(x, y), 16, 12)
+        g.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        g.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.zoom < 1)
+        box = QPainterPath()
+        box.addRect(r)
+        full, half = box.intersected(full), box.intersected(half)
+        ghost = self.frame(None)[0]
+        for part, a, pm in ((box.subtracted(full).subtracted(half), 1, pm), (half.subtracted(full), .6, pm), (full, 0 if self.clean else .4, ghost)):
+            if a and not part.isEmpty():
+                g.save()
+                g.setClipPath(part, Qt.ClipOperation.IntersectClip)
+                g.setOpacity(a)
+                g.drawPixmap(r, pm, QRectF(pm.rect()))
+                g.restore()
+        g.restore()

@@ -2,7 +2,7 @@
 
 > **A personal project.** I made Weditor for my own modding, and I don't know yet whether I will develop it any further. I still didn't want to keep it from the community, because there is a gap in the modding tools in this area.
 
-A small, fast editor for the wall polygons, search maps and height maps of Infinity Engine areas. It is made for the Enhanced Editions of the Baldur's Gate series (BG:EE with Siege of Dragonspear, and BG2:EE), not for the classic versions. It has not been tested with Icewind Dale or Planescape: Torment.
+A small, fast editor for the wall polygons, search maps, height maps and light maps of Infinity Engine areas. It is made for the Enhanced Editions of the Baldur's Gate series (BG:EE with Siege of Dragonspear, and BG2:EE), not for the classic versions. It has not been tested with Icewind Dale or Planescape: Torment.
 
 ![Wall polygons in Weditor](images/walls.webp)
 
@@ -11,6 +11,9 @@ A small, fast editor for the wall polygons, search maps and height maps of Infin
 - **Wall polygons (wall groups):** draw, move, copy, mirror and flag the wall polygons of an existing WED
 - **Search map:** paint the `...SR.bmp` as a transparent layer over the area, with brush, polygons and flood fill
 - **Height map:** paint the `...HT.bmp` with the same tools and see the effect on a test figure
+- **Light map:** paint the `...LM.bmp` with a soft brush, lighten or darken, and pick colours from the light map or the area
+- **Preview:** walk an animated figure through the area, lit by the light map
+- **Area list:** see how many wall groups each area of your mod has before you open it
 - **Reads PVRZ directly:** the map is built from TIS and PVRZ in memory, nothing gets unpacked. Palette-based TIS files work too
 - **Zoom up to 6400 %**, with points that are always easy to grab
 - **Overlay check** for areas that go through "Make overlay" in DLTCEP
@@ -21,13 +24,14 @@ A small, fast editor for the wall polygons, search maps and height maps of Infin
 
 Weditor is written for Windows and needs [Python](https://www.python.org) 3.11 or newer.
 
-1. Download the files and put them in a folder of their own.
-2. Start `Weditor.bat`. The first start installs PySide6 and numpy.
+1. Download the zip from the [latest release](https://github.com/AciferBG/Weditor/releases/latest) and unpack it.
+2. Start `Weditor.bat` in the `Weditor` folder. The first start installs PySide6 and numpy.
 
 You can also install them yourself and start the program directly. This is also the way to go on Linux:
 
 ```
 pip install PySide6 numpy
+cd Weditor
 python wededitor.py
 ```
 
@@ -35,7 +39,7 @@ The language can be changed under **View > Sprache / Language**. By default, Wed
 
 ## Quick start
 
-1. Open a WED with <kbd>Ctrl</kbd>+<kbd>O</kbd>, or drop it onto the window or onto `Weditor.bat`.
+1. Open a WED with <kbd>O</kbd>, or drop it onto the window or onto `Weditor.bat`.
 2. Press <kbd>N</kbd> and click the outline of a wall. **The first two points form the baseline.**
 3. Double-click to set the last point and close the polygon.
 4. Tick the flags on the right, for example **Shade wall**.
@@ -49,8 +53,9 @@ The TIS and PVRZ files are looked up next to the WED and in the mod folder. If t
 
 | Key | Action |
 |---|---|
-| <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open a WED |
+| <kbd>O</kbd> or <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open: area list of the mod |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | Open a single WED file |
 | <kbd>F5</kbd> | Reload from disk |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo |
 | <kbd>Ctrl</kbd>+<kbd>Y</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Redo |
@@ -63,11 +68,12 @@ The TIS and PVRZ files are looked up next to the WED and in the mod folder. If t
 | <kbd>F</kbd> | Fit the area to the window |
 | <kbd>1</kbd> | 100 % |
 | <kbd>+</kbd> / <kbd>-</kbd> | Zoom in / out |
-| <kbd>H</kbd> | Show or hide all wall polygons |
+| <kbd>P</kbd> | Show or hide all wall polygons |
 | <kbd>J</kbd> | Show or hide the polygon numbers |
 | <kbd>T</kbd> | Test figure |
+| <kbd>U</kbd> | Preview: only the area and the lit test figure |
 | <kbd>R</kbd> | Tile grid (64 × 64 pixels), with the tile number in the status bar |
-| <kbd>O</kbd> | Overlay check |
+| <kbd>X</kbd> | Overlay check |
 | <kbd>K</kbd> | Show the search map, also while editing wall polygons |
 | <kbd>I</kbd> | Overview at the bottom left while painting a map |
 
@@ -76,7 +82,8 @@ The TIS and PVRZ files are looked up next to the WED and in the mod folder. If t
 | Key | Action |
 |---|---|
 | <kbd>S</kbd> | Switch between wall polygons and search map |
-| <kbd>X</kbd> | Switch between wall polygons and height map |
+| <kbd>H</kbd> | Switch between wall polygons and height map |
+| <kbd>L</kbd> | Switch between wall polygons and light map |
 
 ### Polygons
 
@@ -109,10 +116,13 @@ These work for wall polygons. Drawing, selecting and moving work the same way fo
 
 | Key | Action |
 |---|---|
-| <kbd>P</kbd> | Brush |
+| <kbd>B</kbd> | Brush |
 | <kbd>G</kbd> | Polygon |
 | <kbd>E</kbd> | Fill a connected area |
-| <kbd>V</kbd> | Select polygons that are not saved yet |
+| <kbd>V</kbd> | Select polygons that are not saved yet (search and height map) |
+| <kbd>C</kbd> | Light map: apply colour |
+| <kbd>A</kbd> | Light map: lighten |
+| <kbd>D</kbd> | Light map: darken |
 
 ## Mouse
 
@@ -141,7 +151,9 @@ These work for wall polygons. Drawing, selecting and moving work the same way fo
 |---|---|
 | <kbd>Shift</kbd> + click | Straight line from the last point (brush) |
 | <kbd>Shift</kbd> + wheel | Brush size |
+| <kbd>Ctrl</kbd> + wheel | Light map: soft edge of the brush |
 | Right-click | Pick the colour under the mouse |
+| <kbd>Alt</kbd> + right-click | Light map: pick the colour from the area |
 | Click in the overview | Jump to that place |
 
 ## Wall polygons
@@ -210,11 +222,41 @@ The names are based on DLTCEP. The footstep sounds follow the search map table o
 
 ## Height map
 
-Press <kbd>X</kbd>. The tools are the same as for the search map.
+Press <kbd>H</kbd>. The tools are the same as for the search map.
 
 The height map only shifts the figure up or down inside its foot circle. The circle and the paths stay the same. Orange raises the figure, blue lowers it.
 
 **Set everything to 0** fills the whole map with the neutral value, so that the figure stands exactly in its circle everywhere. After that, you only need to adjust stairs and similar places. Some heights are missing, because the game palette has no usable colour for −6, −1 and +5 pixels.
+
+## Light map
+
+![Light map editing](images/lightmap.webp)
+
+Press <kbd>L</kbd>. The light map decides how brightly and in which colour figures are lit. It uses the same cells of 16 × 12 pixels as the search map.
+
+- **Brush:** size, soft edge and strength are adjustable. Several strokes add up.
+- **Lighten** and **Darken** keep the hue and are handy for light sources and shadows.
+- **Polygon** fills an outline at once, with the same soft edge as the brush.
+- **Outdoor (255)** and **Dungeon (128)** fill the whole map with an even light.
+- **Brightness** changes the chosen colour without changing its hue. This helps with colours picked from the area, which are often dark.
+
+You paint in full colour, but the file is **always saved with 8 bit**, because 24-bit light maps can crash the game. An open 24-bit light map is converted when you save, even without changes. The night WED (`...N.WED`) uses `...LN.bmp`.
+
+## Test figure and preview
+
+![Preview with the lit test figure](images/preview.webp)
+
+The test figure (<kbd>T</kbd>) follows the mouse. It is covered by walls, shifted by the height map and lit by the light map, even if none of them is visible. Covered parts show as an orange silhouette.
+
+While you paint the light map, <kbd>T</kbd> hides everything except the area and the lit figure. Press it again to go on painting.
+
+The preview (<kbd>U</kbd>) hides everything except the area and the figure. Dragging moves the map, <kbd>U</kbd> or <kbd>Esc</kbd> ends the preview.
+
+The figure is stored in `figur.bam`. You can replace it with any BAM V1 file, the first sequence is used.
+
+## Area list
+
+<kbd>O</kbd> lists all WEDs of your mod with their number of wall groups. Areas without any are red, so you can see where there is still work to do. If an area needs no wall groups, check it off.
 
 ## Overlays with DLTCEP
 
@@ -224,11 +266,11 @@ Weditor does not create overlays itself, but it can draw the exact shoreline for
 2. Work with a palette-based TIS. In DLTCEP, select the overlay and the polygon, then use **Make overlay**.
 3. Convert the TIS to PVRZ, for example with Near Infinity.
 
-DLTCEP skips a tile if the polygon has no point in it and none of the tile's corners lies inside the polygon. The overlay check (<kbd>O</kbd>) outlines these tiles for the selected polygon. An extra point on the edge inside such a tile fixes it.
+DLTCEP skips a tile if the polygon has no point in it and none of the tile's corners lies inside the polygon. The overlay check (<kbd>X</kbd>) outlines these tiles for the selected polygon. An extra point on the edge inside such a tile fixes it.
 
 ## Saving and backups
 
-- <kbd>Ctrl</kbd>+<kbd>S</kbd> saves the WED, the search map and the height map, but only those that were changed.
+- <kbd>Ctrl</kbd>+<kbd>S</kbd> saves the WED, the search map, the height map and the light map, but only those that were changed.
 - In the WED, only wall polygons, vertices and wall groups change. Doors stay as they are.
 - If there is a night WED, the wall polygons can be saved to it as well (check box at the bottom right).
 - Every file is backed up before it is overwritten. **File > Open backups** shows the folder. The last 30 versions of each file are kept.
@@ -245,7 +287,9 @@ DLTCEP skips a tile if the polygon has no point in it and none of the tile's cor
 
 © 2026 Acifer. Developed with the help of Claude (Anthropic).
 
-Released under the [MIT License](LICENSE.txt).
+Released under the [MIT License](LICENSE).
+
+The animation in `figur.bam` comes from Baldur's Gate and belongs to its rights holders. It is not covered by the MIT License.
 
 Weditor uses [PySide6/Qt](https://doc.qt.io/qtforpython-6/) (LGPLv3) and [numpy](https://numpy.org) (BSD), which are installed separately.
 

@@ -1,8 +1,8 @@
-Weditor 0.7.2
-===========
+Weditor 0.8.2
+=============
 
 Zeichnet und verschiebt die Wandpolygone (Wallgroups) einer fertigen WED und
-bemalt Searchmap (...SR.bmp) und Heightmap (...HT.bmp) der Area.
+bemalt Searchmap (...SR.bmp), Heightmap (...HT.bmp) und Lightmap (...LM.bmp).
 Start: "Weditor.bat". Eine WED lässt sich auch auf die bat oder ins
 Fenster ziehen. Beim ersten Start werden PySide6 und numpy installiert.
 
@@ -10,6 +10,11 @@ Die Karte kommt direkt aus TIS und PVRZ, nichts wird entpackt. Gesucht wird
 neben der WED und im Mod-Ordner, sonst über Datei > TIS auswählen.
 
 Deutsch oder Englisch: Ansicht > Sprache / Language.
+
+AREAS (Öffnen, Taste O)
+  Liste aller WEDs der Mod mit der Anzahl ihrer Wallgroups. Rot: Hier fehlen noch
+  welche. Areas, die keine brauchen, lassen sich abhaken. Doppelklick öffnet.
+  Strg+Umschalt+O öffnet eine einzelne Datei über das Fenster von Windows.
 
 MAUS
   Mausrad                    Zoom auf den Mauszeiger, bis 6400 %
@@ -34,16 +39,17 @@ TASTEN
   B                          Shade wall an oder aus
   W                          Polygon weiß füllen (nur Anzeige)
   M, Umschalt+M              horizontal, vertikal spiegeln
-  H, J, T                    Polygone, Nummern, Testfigur
+  P, J, T                    Polygone, Nummern, Testfigur
+  U                          Vorschau: nur Area und beleuchtete Testfigur
   R                          Tileraster (64 x 64), Tilenummer in der Statuszeile
-  O                          Overlay-Prüfung
+  X                          Overlay-Prüfung
   F, 1                       Einpassen, 100 %
   Strg+Z, Strg+Y, Strg+S     Rückgängig, Wiederholen, Speichern
 
 SEARCHMAP
   S                          zwischen Wallgroups und Searchmap wechseln
   K                          Searchmap einblenden, auch bei den Wallgroups
-  P, G, E, V                 Pinsel, Polygon, Füllen, Auswählen
+  B, G, E, V                 Pinsel, Polygon, Füllen, Auswählen
   I                          Miniatur unten links; Klick darin springt dorthin
   Umschalt + Klick           gerade Linie vom letzten Punkt (Pinsel)
   Umschalt + Mausrad         Pinselgröße
@@ -59,12 +65,35 @@ SEARCHMAP
   auf Wunsch eine neue an. Die slh-Datei von IETME wird nicht gelesen.
 
 HEIGHTMAP
-  X                          zwischen Wallgroups und Heightmap wechseln
+  H                          zwischen Wallgroups und Heightmap wechseln
   Werkzeuge wie bei der Searchmap. Die Heightmap verschiebt nur die Figur im
   Fußkreis, nicht den Kreis und nicht die Laufwege. Orange hebt, Blau senkt.
   "Alles auf 0" füllt neutral, die Figur steht dann überall genau im Kreis.
   Die Testfigur zeigt die Wirkung an der Maus. Nicht jede Höhe gibt es: Die
   Palette des Spiels hat für -6, -1 und +5 keine brauchbare Farbe.
+
+LIGHTMAP
+  L                          zwischen Wallgroups und Lightmap wechseln
+  B, G, E                    Pinsel, Polygon, Füllen (ähnliche Farbe)
+  C, A, D                    Farbe auftragen, Aufhellen, Abdunkeln
+  Umschalt + Mausrad         Pinselgröße
+  Strg + Mausrad             weicher Rand
+  Umschalt + Klick           gerade Linie vom letzten Punkt
+  Rechtsklick                Farbe aus der Lightmap aufnehmen
+  Alt + Rechtsklick          Farbe aus der Area aufnehmen
+  Aufhellen und Abdunkeln behalten den Farbton. Mehrere Striche verstärken sich.
+  Polygone werden sofort gefüllt, ihr Rand wird so weich wie der des Pinsels.
+  "Outdoor (255)" und "Dungeon (128)" füllen die ganze Karte.
+  Gemalt wird in voller Farbe, gespeichert immer mit 8 Bit: 24-Bit-Lightmaps können
+  das Spiel abstürzen lassen. Eine geöffnete 24-Bit-Lightmap wird mit Strg+S
+  umgewandelt, auch ohne Änderung. Zur Nacht-WED (...N.WED) gehört ...LN.bmp.
+
+TESTFIGUR UND VORSCHAU
+  Die Testfigur (T) bekommt ihr Licht aus der Lightmap, auch wenn diese nicht zu
+  sehen ist. In der Lightmap blendet T alles andere aus. Die Vorschau (U) blendet alles außer Area und Figur aus; Ziehen bewegt
+  die Karte, U oder Esc beendet sie. Gerechnet wird Farbe mal Licht, für jede Zelle
+  einzeln. Das Spiel kann davon leicht abweichen.
+  Die Figur steckt in figur.bam (BAM V1, erste Sequenz) und lässt sich austauschen.
 
 OVERLAYS MIT DLTCEP
   Das Ufer im Weditor als gewöhnliches Polygon zeichnen und speichern. In DLTCEP
@@ -79,7 +108,7 @@ BASELINE
   Punkt 3. Dafür braucht das Polygon mindestens fünf Punkte.
 
 SPEICHERN
-  Strg+S speichert WED, Searchmap und Heightmap, aber nur, was geändert wurde.
+  Strg+S speichert WED, Searchmap, Heightmap und Lightmap, aber nur, was geändert wurde.
   In der WED ändern sich nur Wandpolygone, Punkte und Wallgroups. Türen bleiben, wie sie
   sind. Vor jedem Speichern entsteht eine Sicherung (Datei > Sicherungen öffnen).
   Gibt es eine Nacht-WED, lässt sie sich mitspeichern (Haken unten rechts).
